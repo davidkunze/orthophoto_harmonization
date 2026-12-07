@@ -1,10 +1,10 @@
 from adaptive_pyramid import PyramidBuilder
 import multiprocessing as mp
 
-dir_tiles = r"\\lb-srv\fern_1\luftbild\he\flugzeug\2019\reinhardswald_nlf_friederike_herbst\dop\daten\kacheln"
-vrt = r"\\lb-srv\fern_1\luftbild\he\flugzeug\2019\reinhardswald_nlf_friederike_herbst\dop\daten\he_reinhardswald_nlf_friederike_herbst_dop_2.vrt"
+dir_tiles = r"\\lb-srv\fern_2\luftbild\st\flugzeug\2024\st_lverm\tdop\daten\kacheln"
+vrt = r"\\lb-srv\fern_2\luftbild\st\flugzeug\2024\st_lverm\tdop\daten\st_flugzeug_2024_st_lverm_tdop.vrt"
 
-nodata_value = 0
+nodata_value = None
 
 builder = PyramidBuilder(
         dir_tiles

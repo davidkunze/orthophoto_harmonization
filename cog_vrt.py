@@ -750,12 +750,12 @@ def tiling(input, out_path, extent, count_bands, tile_size, x_res, y_res, nodata
         # Simplifying contour polygon to reduce number of vertices
         gdf = geopandas.read_file(outline, layer='contour')
         simplified_geometries = []
-        # Apply the simplification function to each geometry in the GeoDataFrame
-        # for geometry in gdf['geometry']:
-        #     # For MultiPolygon, simplify each individual Polygon in the MultiPolygon
-        #     simplified_multipolygon = MultiPolygon([simplify_by_angle(p) for p in geometry.geoms])
-        #     simplified_geometries.append(simplified_multipolygon)
-        # gdf['geometry'] = simplified_geometries
+        Apply the simplification function to each geometry in the GeoDataFrame
+        for geometry in gdf['geometry']:
+            # For MultiPolygon, simplify each individual Polygon in the MultiPolygon
+            simplified_multipolygon = MultiPolygon([simplify_by_angle(p) for p in geometry.geoms])
+            simplified_geometries.append(simplified_multipolygon)
+        gdf['geometry'] = simplified_geometries
         gdf['geometry'] = gdf['geometry'].apply(simplify_geometry)
         gdf['geometry'] = gdf['geometry'].apply(make_valid)
 
