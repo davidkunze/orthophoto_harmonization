@@ -34,14 +34,14 @@ gdal.UseExceptions()
 start_time = time.time()
 
 #insert path as server path: e.g.: "\\lb-srv\Luftbilder\luft..." (do not use drive letter)
-path_data = r"\\lb-srv\LB-Ortho\ni\nwfva\ortho_2012\ankum_nlf_fe\daten\rgbi_alt"
-path_out = path_data
-path_out = r"\\lb-srv\fern_1\luftbild\ni\flugzeug\2012\ankum_nlf_fe\dop\daten"
+path_data = r"\\lb-srv\LB-Ortho\ni\nwfva\ortho_2012\solling_fe\daten"
+# path_out = path_data
+path_out = r"\\lb-srv\fern_1\luftbild\ni\flugzeug\2012\solling_nlf_fe\dop\daten"
 
 # naming scheme for tiles: bundesland_tragersystem_jahr_gebiet_auftrageber_datentyp_x-wert_y-wert
     # For abbreviations open "\\lb-server\LB-Projekte\SGB4_InterneVerwaltung\EDV\KON-GEO\2024\vrt_benennung\vrt_benennung.txt"
     # x-wert und y-wert will be added later
-tile_name = 'ni_flugzeug_2012_ankum_nlf_fe_dop'
+tile_name = 'ni_flugzeug_2012_solling_nlf_fe_dop'
 vrt_name = tile_name
 # fill string if special nodata-value such as "255" is used in data
 # if nodata-value is "nodata" use empty string ''
@@ -50,7 +50,11 @@ nodata_value = '0'
 # In some cases, pixels contain the nodata value in one band and are incorrectly detected as nodata pixels and are displayed transparently.
 # In such cases, set nodata_clip_option = 1; otherwise, set nodata_clip_option = 0. This option is computationally expensive and should only be used when necessary. 
 nodata_clip_option = False # if nodata_clip_option = True, nodata values will be clipped from the tiles
-create_alpha = True # if create_alpha_mask = True, an alpha band will be created for the tiles 
+create_alpha = False # if create_alpha_mask = True, an alpha band will be created for the tiles 
+create_alpha_mode = "equal" # if alpha_mode = "equal", only pixels with the exact nodata value will be considered as nodata; if alpha_mode = "less", all pixels with a value less than the nodata value will be considered as nodata; if alpha_mode = "greater", all pixels with a value greater than the nodata value will be considered as nodata
+create_alpha_max_hole_size = 10000 # maximum size of holes to be filled in the alpha mask
+create_alpha_connectivity = 4 # connectivity for filling holes in the alpha mask; can be 4 or 8
+create_alpha_fill_boundary_holes = True # if True, holes touching the raster boundary will be filled in the alpha mask
 
 in_srs_specified = 25832 #in some cases, the coordinate system does not apper GDAL-readable, in such cases, specify coordinate system 
 out_srs = 25832 #EPSG-code of output projection
@@ -488,7 +492,7 @@ def create_alpha_mask(
     mask_tif = os.path.join(input_path, f"{name}_mask.tif")
     temp_tif = os.path.join(input_path, f"{name}_alpha_temp.tif")
     temp_cog = os.path.join(input_path, f"{name}_alpha_temp_cog.tif")
-    outline = os.path.join(contour_dir, f"{name}.gpkg")
+    cutline = os.path.join(contour_dir, f"{name}.gpkg")
 
     # Open input raster
     dataset = gdal.Open(input, gdal.GA_ReadOnly)
@@ -592,8 +596,8 @@ def create_alpha_mask(
         )
 
     # 3. Generate polygons of valid data areas (only value 0)
-    if os.path.exists(outline):
-        os.remove(outline)
+    if os.path.exists(cutline):
+        os.remove(cutline)
 
     with rasterio.open(mask_tif) as src:
         mask = src.read(1)
@@ -613,8 +617,7 @@ def create_alpha_mask(
                     polygons.append(polygon)
 
     gdf = geopandas.GeoDataFrame(geometry=polygons, crs=crs)
-    gdf = gdf.dissolve()
-    gdf.to_file(outline, layer="contour", driver="GPKG")
+    gdf.to_file(cutline, layer="contour", driver="GPKG")
     print(f"Created {len(polygons)} valid data polygons.")
 
     # 4. Append alpha band to original raster
@@ -693,9 +696,9 @@ def create_alpha_mask(
             os.remove(path)
 
     print(f"Alpha band successfully created: {input}")
-    print(f"Contour layer created: {outline}")
+    print(f"Contour layer created: {cutline}")
 
-    return outline
+    return cutline
 
 
 def tiling(input, out_path, extent, count_bands, tile_size, x_res, y_res, nodata_clip_option=False, create_alpha_option=False, nodata_value=None):
@@ -778,7 +781,7 @@ def tiling(input, out_path, extent, count_bands, tile_size, x_res, y_res, nodata
     if create_alpha_option == True:
         if not df.empty:
             # create alpha band and contour layer
-            outline = create_alpha_mask(output, nodata_value, contour_dir=dir_footprint, nodata_mode="equal", fill_boundary_holes=False, max_hole_size=100, connectivity=4)
+            outline = create_alpha_mask(output, nodata_value, contour_dir=dir_footprint, nodata_mode=create_alpha_mode, fill_boundary_holes=create_alpha_fill_boundary_holes, max_hole_size=create_alpha_max_hole_size, connectivity=create_alpha_connectivity)
             df = geopandas.read_file(outline, layer='contour')
 
     if 'location' not in df.columns:
@@ -794,7 +797,7 @@ if not tiles:
 # create 2x2 km cog tiles from temporary vrt that was created from input data  
 if __name__ == '__main__':
     count = mp.cpu_count()
-    pool = mp.Pool(count-1)
+    pool = mp.Pool(count-12)
     args = [(vrt_temp, dir_cog, x, band_count, tilesize, xres, yres, nodata_clip_option, create_alpha, nodata_value) for x in tiles]
     results = pool.starmap(tiling, args)
     pool.close()
@@ -832,7 +835,7 @@ if __name__ == '__main__':
     df_merged.to_file(extent, layer='footprint_outline', driver="GPKG")
     # dissolve tile outlines to dataset outline
     df_outline = df_merged.dissolve()
-    df_outline['location'] = os.path.join(path_data, f"{vrt_name}.vrt")
+    df_outline['location'] = os.path.join(path_out, f"{vrt_name}.vrt")
     df_outline['geometry'] =df_outline['geometry'].make_valid()
     df_outline.to_file(extent, layer='outline', driver="GPKG")
     # get all 2x2 km tiles which contain data

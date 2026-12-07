@@ -17,12 +17,12 @@ gdal.UseExceptions()
 
 start_time = time.time()
 
-path_data = r'\\lb-srv\LB-Z-Temp\David\vrt_cog\testdaten\bobenwald_sgb3\dop\daten\kacheln'
+path_data = r'\\lb-srv\fern_1\luftbild\ni\flugzeug\2012\ankum_nlf_fe\dop\daten\kacheln'
 path_out = path_data
 # naming scheme for tiles: bundesland_tragersystem_jahr_gebiet_datentyp_auftrageber_x-wert_y-wert
     # For abbreviations open "\\lb-server\LB-Projekte\SGB4_InterneVerwaltung\EDV\KON-GEO\2024\vrt_benennung\vrt_benennung.txt"
     # x-wert und y-wert will be added later
-tile_name = 'ni_flugzeug_2020_bobenwald_sgb3_dop'
+tile_name = 'ni_flugzeug_2012_ankum_nlf_fe_dop'
 # naming scheme for vrt: bundesland_tragersystem_jahr_gebiet_datentyp_auftrageber
     # similar to folder structure see "Z:\SGB4_InterneVerwaltung\EDV\KON-GEO\2024\neustrukturierung_laufwerk_fernerkundung\Übersicht_Neustrukturierung_Laufwerke_nach_BL_Trägersystem_Jahr_Gebiet_20240130.docx"
 

@@ -253,8 +253,8 @@ def create_alpha_mask(
 
 
 # input_file = r"\\lb-srv\LB-Z-Temp\David\vrt_cog\testdaten\testdaten_addalphamask\test_1\cir_376_5814_rgbi.tif"
-contour_directory = r"\\lb-srv\LB-Z-Temp\David\vrt_cog\testdaten\testdaten_addalphamask\test_1\contours"
+# contour_directory = r"\\lb-srv\LB-Z-Temp\David\vrt_cog\testdaten\testdaten_addalphamask\test_1\contours"
 # create_alpha(input_file, nodata_value=0, contour_dir=contour_directory, max_hole_size=20, connectivity=4)
 
-input_file = r"\\lb-srv\LB-Z-Temp\David\vrt_cog\testdaten\ni_2012_abnkum_nlf_fe\dop\daten\a_rohdaten\cir_354_5824_rgbi.tif"
-create_alpha_mask(input_file, nodata_value=0, max_hole_size=100, connectivity=4, nodata_mode="equal", fill_boundary_holes=False)
+input_file = r"\\lb-srv\fern_1\luftbild/ni/flugzeug/2012/solling_nlf_fe/dop/daten/kacheln/ni_flugzeug_2012_solling_nlf_fe_dop_550000_5730000.tif"
+create_alpha_mask(input_file, nodata_value=30, max_hole_size=1000, connectivity=4, nodata_mode="less", fill_boundary_holes=False)
