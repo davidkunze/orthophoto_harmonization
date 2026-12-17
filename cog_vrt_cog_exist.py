@@ -11,7 +11,9 @@ import pathlib
 import multiprocessing as mp
 import time
 import fiona
-from shapely.geometry import Point, LineString, Polygon, MultiPolygon
+from shapely.geometry import Point, LineString, Polygon, MultiPolygon, shape
+from shapely.ops import unary_union
+from rasterio.features import shapes
 import geopandas
 import pandas
 import numpy
@@ -26,20 +28,21 @@ gdal.UseExceptions()
 # gdal.SetConfigOption("GDAL_NUM_THREADS", "ALL_CPUS")
 # gdal.SetConfigOption("GDAL_CACHEMAX", "60000")
 
+worker = mp.cpu_count() - 10 
+
 start_time = time.time()
 #insert path as server path: e.g.: "\\lb-srv\Luftbilder\luft..." (do not use drive letter)
-path_data = r'\\lb-srv\fern_2\luftbild\ni\flugzeug\2026\ni_flugzeug_2026_sellhorn_nlf_fe\tdop\daten'
+path_data = r'\\lb-srv\fern_1\luftbild\ni\flugzeug\2019\weserbergland_lwk_friederike_herbst\dop\daten'
 path_out = path_data
 # path_out = r"\\lb-srv\fern_2\luftbild\ni\flugzeug\2025\ni_lverm\tdop\daten"
 # naming scheme for tiles: bundesland_tragersystem_jahr_gebiet_auftrageber_datentyp_x-wert_y-wert
     # For abbreviations open "\\lb-server\LB-Projekte\SGB4_InterneVerwaltung\EDV\KON-GEO\2024\vrt_benennung\vrt_benennung.txt"
     # x-wert und y-wert will be added later
-tile_name = 'ni_flugzeug_2026_sellhorn_nlf_fe_dop'
+tile_name = 'ni_flugzeug_2019_weserbergland_lwk_friederike_herbst_dop'
 vrt_name = tile_name
 # fill string if special nodata-value such as "255" is used in data
 # if nodata-value is "nodata" use empty string ''
 nodata_value = '0' 
-nodata_clip_option = 0 # if nodata_clip_option = 1, nodata values will be clipped from the tiles
 
 
 in_srs_specified = 25832 #in some cases, the coordinate system does not apper GDAL-readable, in such cases, specify coordinate system 
@@ -113,39 +116,170 @@ def remove_inner_rings(geom):
     else:
         return geom
 
-def outline_from_raster(raster_path):
+
+def find_alpha_band(raster_path):
+    """Return the 1-based index of the alpha band, or None if there is none."""
+    ds = gdal.Open(raster_path)
+    try:
+        for i in range(1, ds.RasterCount + 1):
+            band = ds.GetRasterBand(i)
+            if band.GetColorInterpretation() == gdal.GCI_AlphaBand:
+                return i
+    finally:
+        ds = None
+    return None
+
+
+# def outline_from_raster(raster_path, alpha_band=None):
+#     # create polygon from data extent
+#     output_name = os.path.basename(raster_path).replace('.tif', '')
+#     outline = os.path.join(dir_footprint, f"{output_name}.gpkg")
+#     if not os.path.isfile(outline): #calculate file just if it not exists
+#         if alpha_band:
+#             with rasterio.open(raster_path) as src:
+#                 mask = src.read(alpha_band)
+#                 transform = src.transform
+#                 crs = src.crs
+#                 polygons = []
+        
+#                 for geom, value in shapes(
+#                     mask,
+#                     mask=(mask == 0),
+#                     transform=transform,
+#                     connectivity=4
+#                 ):
+#                     if value == 0:
+#                         polygon = make_valid(shape(geom))
+#                         if not polygon.is_empty:
+#                             polygons.append(polygon)
+
+#                 gdf = geopandas.GeoDataFrame(geometry=polygons, crs=crs).dissolve(by=None)
+#                 gdf.to_file(outline, layer="contour", driver="GPKG")
+#         else:
+#             gdalvectorString = f'gdal_contour -q -fl 0 -b {band} -f "GPKG" -p {raster_path} {outline}'
+#             subprocess.run(gdalvectorString, shell=True)
+            
+#         # Simplifying contour polygon to reduce number of vertices
+#         gdf = geopandas.read_file(outline, layer='contour')
+#         geometry = gdf.geometry.iloc[0] 
+#         simplified_geometries = []
+#         # Apply the simplification function to each geometry in the GeoDataFrame
+#         # for geometry in gdf['geometry']:
+#         #     # For MultiPolygon, simplify each individual Polygon in the MultiPolygon
+#         #     simplified_multipolygon = MultiPolygon([simplify_by_angle(p) for p in geometry.geoms])
+#         #     simplified_geometries.append(simplified_multipolygon)
+#         def iter_polygons(geom):
+#             """Yield all Polygon parts of any geometry type."""
+#             if geom is None or geom.is_empty:
+#                 return
+#             if geom.geom_type == "Polygon":
+#                 yield geom
+#             elif geom.geom_type in ("MultiPolygon", "GeometryCollection"):
+#                 for part in geom.geoms:
+#                     yield from iter_polygons(part)
+
+#         simplified_polygons = [simplify_by_angle(p) for p in iter_polygons(geometry)]
+#         simplified_polygons = [p for p in simplified_polygons if p is not None and not p.is_empty]
+#         simplified_multipolygon = MultiPolygon(simplified_polygons)
+        
+#         gdf['geometry'] = simplified_geometries
+#         # Save the modified geodata frame back to the file
+#         gdf.to_file(outline, layer='contour', driver="GPKG")
+
+#     df = geopandas.read_file(outline, layer='contour')
+#     # remove empty vector tiles, raster tiles
+    
+#     if 'location' not in df.columns:
+#         df.insert(1, 'location', raster_path)
+#         df.to_file(outline, layer='contour', driver='GPKG')  
+
+#     return
+
+
+def iter_polygons(geom):
+    """Yield all Polygon parts of any geometry type."""
+    if geom is None or geom.is_empty:
+        return
+    if geom.geom_type == "Polygon":
+        yield geom
+    elif geom.geom_type in ("MultiPolygon", "GeometryCollection"):
+        for part in geom.geoms:
+            yield from iter_polygons(part)
+
+
+def outline_from_raster(raster_path, alpha_band=None):
     # create polygon from data extent
     output_name = os.path.basename(raster_path).replace('.tif', '')
     outline = os.path.join(dir_footprint, f"{output_name}.gpkg")
-    if not os.path.isfile(outline): #calculate file just if it exists
-        gdalvectorString = f'gdal_contour -q -fl 0 -b 1 -f "GPKG" -p {raster_path} {outline}'
-        subprocess.run(gdalvectorString, shell=True)
-        # Simplifying contour polygon to reduce number of vertices
-        gdf = geopandas.read_file(outline, layer='contour')
-        simplified_geometries = []
-        # Apply the simplification function to each geometry in the GeoDataFrame
-        for geometry in gdf['geometry']:
-            # For MultiPolygon, simplify each individual Polygon in the MultiPolygon
-            simplified_multipolygon = MultiPolygon([simplify_by_angle(p) for p in geometry.geoms])
-            simplified_geometries.append(simplified_multipolygon)
-        gdf['geometry'] = simplified_geometries
-        # Save the modified geodata frame back to the file
-        gdf.to_file(outline, layer='contour', driver="GPKG")
+
+    if not os.path.isfile(outline):  # calculate file only if it does not exist yet
+        if alpha_band:
+            with rasterio.open(raster_path) as src:
+                alpha = src.read(alpha_band)
+                transform = src.transform
+                crs = src.crs
+
+            polygons = [
+                make_valid(shape(geom))
+                for geom, value in shapes(
+                    alpha,
+                    mask=(alpha > 0),  # data area = alpha > 0
+                    transform=transform,
+                    connectivity=4,
+                )
+            ]
+            gdf = geopandas.GeoDataFrame(geometry=polygons, crs=crs)
+        else:
+            subprocess.run(
+                ["gdal_contour", "-q", "-fl", "0", "-b", "1",
+                 "-f", "GPKG", "-p", raster_path, outline],
+                check=True,
+            )
+            gdf = geopandas.read_file(outline, layer="contour")
+
+        # no data polygons at all -> write nothing, so the raster is retried next run
+        gdf = gdf[~gdf.geometry.is_empty & gdf.geometry.notna()]
+        if gdf.empty:
+            if os.path.isfile(outline):
+                os.remove(outline)
+            print(f"No data area found, skipped: {raster_path}")
+            return
+
+        # merge everything into one geometry and simplify each polygon part
+        merged = unary_union(list(gdf.geometry))
+        simplified_polygons = []
+        for polygon in iter_polygons(merged):
+            simplified = simplify_by_angle(polygon)
+            # simplify_by_angle may return Polygon or MultiPolygon
+            simplified_polygons.extend(iter_polygons(simplified))
+
+        if not simplified_polygons:
+            if os.path.isfile(outline):
+                os.remove(outline)
+            return
+
+        result = geopandas.GeoDataFrame(
+            geometry=[MultiPolygon(simplified_polygons)], crs=gdf.crs
+        )
+        result.to_file(outline, layer="contour", driver="GPKG")  # single write
 
     df = geopandas.read_file(outline, layer='contour')
-    # remove empty vector tiles, raster tiles
-    
     if 'location' not in df.columns:
         df.insert(1, 'location', raster_path)
-        df.to_file(outline, layer='contour', driver='GPKG')  
+        df.to_file(outline, layer='contour', driver='GPKG')
 
+    return
 
 # ###############
-# create 2x2 km cog tiles from temporary vrt that was created from input data  
+# create outlines
+alpha_band = find_alpha_band(input_data[0])
+
+
 if __name__ == '__main__':
     count = mp.cpu_count()
-    pool = mp.Pool(count-count+6)
-    pool.starmap(outline_from_raster, [(x,) for x in input_data])
+    pool = mp.Pool(worker)
+    args = [(x, alpha_band) for x in input_data]
+    pool.starmap(outline_from_raster, args)
     pool.close()
     pool.join()
 
@@ -176,23 +310,13 @@ if __name__ == '__main__':
     df_merged['geometry'] = df_merged['geometry'].make_valid()
     df_merged.to_file(extent, layer='footprint_outline', driver="GPKG")
     # dissolve tile outlines to dataset outline
-    df_outline = df_merged.dissolve(by='ID')
+    df_outline = df_merged.dissolve(by=None)
     df_outline['location'] = os.path.join(path_data, f"{vrt_name}.vrt")
     df_outline['geometry'] =df_outline['geometry'].make_valid()
     df_outline.to_file(extent, layer='outline', driver="GPKG")
     # get all 2x2 km tiles which contain data
-    if nodata_clip_option == 1:
-        footprints = glob(os.path.join(dir_footprint, '*footprint.gpkg'))
-        tiles_footprint = []
-        for x in footprints:
-            df = geopandas.read_file(x, layer='footprint')
-            tiles_footprint.append(df)
-        extent = os.path.join(dir_footprint, f'{tile_name}_extent.gpkg')
-        df_footprint = pandas.concat(tiles_footprint)
-        df_footprint.to_file(extent, layer='footprints', driver="GPKG") 
-    else:
-        gdalindex_string = f'gdaltindex -tileindex location -lyr_name footprints {extent} {os.path.join(dir_cog)}/*.tif'
-        subprocess.run(gdalindex_string, shell=True)
+    gdalindex_string = f'gdaltindex -tileindex location -lyr_name footprints {extent} {os.path.join(dir_cog)}/*.tif'
+    subprocess.run(gdalindex_string, shell=True)
 
     # read metadaten files
     metadata = glob(os.path.join(path_meta, '*.csv'))
@@ -241,9 +365,14 @@ if __name__ == '__main__':
             v
         )
 
+    # if nodata_value == '':
     vrt_options = [
-        "-srcnodata", nodata_value,  
+        "-addalpha",  
     ]
+    # else:
+    #     vrt_options = [
+    #     "-srcnodata", nodata_value,  
+    #     ]
 
     builder.create_vrt(
         vrt,

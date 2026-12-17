@@ -24,7 +24,7 @@ from osgeo import gdal, osr, ogr, gdal_array
 
 from adaptive_pyramid import PyramidBuilder
 
-
+worker = 6
 
 gdal.UseExceptions()
 
@@ -616,7 +616,7 @@ def create_alpha_mask(
                 if not polygon.is_empty:
                     polygons.append(polygon)
 
-    gdf = geopandas.GeoDataFrame(geometry=polygons, crs=crs)
+    gdf = geopandas.GeoDataFrame(geometry=polygons, crs=crs).dissolve(by=None)
     gdf.to_file(cutline, layer="contour", driver="GPKG")
     print(f"Created {len(polygons)} valid data polygons.")
 
@@ -750,7 +750,7 @@ def tiling(input, out_path, extent, count_bands, tile_size, x_res, y_res, nodata
         # Simplifying contour polygon to reduce number of vertices
         gdf = geopandas.read_file(outline, layer='contour')
         simplified_geometries = []
-        Apply the simplification function to each geometry in the GeoDataFrame
+        # Apply the simplification function to each geometry in the GeoDataFrame
         for geometry in gdf['geometry']:
             # For MultiPolygon, simplify each individual Polygon in the MultiPolygon
             simplified_multipolygon = MultiPolygon([simplify_by_angle(p) for p in geometry.geoms])
@@ -797,7 +797,7 @@ if not tiles:
 # create 2x2 km cog tiles from temporary vrt that was created from input data  
 if __name__ == '__main__':
     count = mp.cpu_count()
-    pool = mp.Pool(count-12)
+    pool = mp.Pool(worker)
     args = [(vrt_temp, dir_cog, x, band_count, tilesize, xres, yres, nodata_clip_option, create_alpha, nodata_value) for x in tiles]
     results = pool.starmap(tiling, args)
     pool.close()
